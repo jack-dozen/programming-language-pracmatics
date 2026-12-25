@@ -1,10 +1,8 @@
 // Grammar DSL: NAPY CONPY (Python Naming Convention Validator)
 // Parser: Lark (LALR(1))
 
-start: statement+
-
-?statement: preset_stmt
-          | rule_stmt
+start: preset_stmt rule_stmt*
+     | rule_stmt+
 
 preset_stmt: "preset" PRESET_NAME
 

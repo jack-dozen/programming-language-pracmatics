@@ -18,17 +18,17 @@ Pemeriksaan penamaan secara manual memakan waktu dan rawan terlewat. Di sisi lai
 
 Alat yang sudah ada menangani masalah ini dengan cara berbeda. Pylint menerapkan penamaan PEP 8 secara default dan memungkinkan penyesuaian melalui opsi gaya dan regex untuk tiap jenis nama, sedangkan `pep8-naming` (plugin flake8) memakai kode galat tetap dengan kustomisasi yang terbatas. Pada Pylint, aturan kustom dinyatakan sebagai regular expression yang sulit dibaca dan tidak menjelaskan alasan sebuah nama ditolak.
 
-Domain-Specific Language (DSL) dapat menjawab masalah ini. Dengan DSL, aturan dan entitas yang diperiksa dinyatakan secara eksplisit dalam sintaks yang ringkas dan mudah dibaca, lalu diproses oleh parser dan semantic analyzer untuk memvalidasi penamaan class, method, variable, dan constant, disertai pesan kesalahan yang jelas.
+Domain-Specific Language (DSL) dapat menjawab masalah ini. Dengan DSL, aturan dan entitas yang diperiksa dinyatakan secara eksplisit dalam sintaks yang ringkas dan mudah dibaca, lalu diproses oleh parser dan semantic analyzer untuk memvalidasi penamaan class, function, method, variable, dan constant, disertai pesan kesalahan yang jelas.
 
 ### 2.2 Rumusan Masalah
 
 1. Bagaimana merepresentasikan ketentuan penamaan Python dalam sebuah DSL?
-2. Bagaimana memvalidasi penamaan class, method, variable, dan constant berdasarkan ketentuan yang dirujuk dari PEP 8?
+2. Bagaimana memvalidasi penamaan class, function, method, variable, dan constant berdasarkan ketentuan yang dirujuk dari PEP 8 maupun aturan kustom proyek?
 3. Bagaimana memberikan pesan kesalahan yang jelas ketika terjadi pelanggaran penamaan?
 
 ### 2.3 Tujuan
 
-1. Merancang DSL untuk memvalidasi penamaan class, method, variable, dan constant sesuai konvensi Python.
+1. Merancang DSL untuk memvalidasi penamaan class, function, method, variable, dan constant sesuai konvensi Python.
 2. Menyusun grammar DSL menggunakan Lark, beserta rules dan semantic analysis untuk memeriksa kesesuaian nama dengan konvensi.
 3. Mengimplementasikan DSL menggunakan Python dan Lark, serta mengujinya dengan test cases valid dan tidak valid.
 
@@ -40,7 +40,7 @@ Domain-Specific Language (DSL) dapat menjawab masalah ini. Dengan DSL, aturan da
   - **Method (dan Function):** menggunakan gaya `snake_case`, yaitu huruf kecil yang dipisahkan dengan *underscore* (contoh: `get_balance`).
   - **Variable:** menggunakan gaya `snake_case` (contoh: `total_items`).
   - **Constant:** menggunakan gaya `UPPER_SNAKE_CASE`, yaitu huruf kapital yang dipisahkan dengan *underscore* (contoh: `MAX_RETRY`).
-- **Alasan pemilihan acuan:** PEP 8 merupakan panduan gaya resmi yang paling luas digunakan dalam ekosistem Python. Ketentuan penamaannya terdokumentasi dengan jelas untuk setiap jenis entitas kode (`class`, `method`, `variable`, dan `constant`) serta menjadi rujukan utama berbagai linter Python seperti Pylint dan `pep8-naming`, sehingga relevan untuk menyelesaikan permasalahan konsistensi dan keterbacaan kode.
+- **Alasan pemilihan acuan:** PEP 8 merupakan panduan gaya resmi yang paling luas digunakan dalam ekosistem Python. Ketentuan penamaannya terdokumentasi dengan jelas untuk setiap jenis entitas kode (`class`, `function`, `method`, `variable`, dan `constant`) serta menjadi rujukan utama berbagai linter Python seperti Pylint dan `pep8-naming`, sehingga relevan untuk menyelesaikan permasalahan konsistensi dan keterbacaan kode.
 
 ## 4. Rancangan DSL
 
@@ -58,7 +58,7 @@ Domain-Specific Language (DSL) dapat menjawab masalah ini. Dengan DSL, aturan da
 ### 4.3 Ruang Lingkup (*Scope*)
 - **Cakupan (*In-scope*):**
   - Mendefinisikan aturan konvensi penamaan melalui file DSL yang di-parse menggunakan Lark.
-  - Menerima masukan berupa file kode sumber Python (`.py`) secara keseluruhan, lalu mengekstrak nama entitas `class`, `method`, `variable`, dan `constant` beserta nomor barisnya menggunakan modul `ast` Python.
+  - Menerima masukan berupa file kode sumber Python (`.py`) secara keseluruhan, lalu mengekstrak nama entitas `class`, `function`, `method`, `variable`, dan `constant` beserta nomor barisnya menggunakan modul `ast` Python.
   - Melakukan *semantic analysis* untuk memvalidasi kesesuaian nama entitas (`CapWords`, `snake_case`, `UPPER_SNAKE_CASE`, atau aturan kustom) terhadap aturan DSL yang didefinisikan.
   - Melaporkan pesan kesalahan yang jelas dan informatif (nama entitas, jenis entitas, nomor baris, dan aturan yang dilanggar) ketika ditemukan pelanggaran penamaan.
 - **Batasan (*Out-of-scope*):**
@@ -74,10 +74,8 @@ Grammar untuk **NAPY CONPY** ditulis menggunakan format **Lark** (mode parser `L
 // Grammar DSL: NAPY CONPY (Python Naming Convention Validator)
 // Parser: Lark (LALR(1))
 
-start: statement+
-
-?statement: preset_stmt
-          | rule_stmt
+start: preset_stmt rule_stmt*
+     | rule_stmt+
 
 preset_stmt: "preset" PRESET_NAME
 
@@ -155,8 +153,10 @@ rule constant {
 
 Proses validasi pada **NAPY CONPY** dibagi menjadi dua tahap utama: **(1) Semantic Analysis terhadap file aturan DSL** dan **(2) Ekstraksi AST Python serta Validasi Penamaan** terhadap file `.py` target.
 
-### 6.1 Aturan Default (`preset pep8`)
-Jika pengguna menyertakan `preset pep8` (atau menggunakan konfigurasi bawaan), tabel aturan otomatis diisi dengan ketentuan PEP 8 berikut sebelum ditimpa (*override*) oleh blok `rule` kustom:
+### 6.1 Aturan Default (`preset pep8`) dan Semantik Override
+Pernyataan `preset` hanya boleh muncul di bagian paling atas file DSL (dijaga langsung oleh grammar `start: preset_stmt rule_stmt* | rule_stmt+`):
+- **`preset pep8`:** Tabel aturan otomatis diisi dengan ketentuan PEP 8 pada tabel di bawah. Blok `rule` yang ditulis setelahnya bersifat **menimpa per-properti (*merge*)**, bukan menghapus seluruh aturan entitas. Sebagai contoh, jika pengguna menulis `rule class { min_length: 2 }` setelah `preset pep8`, maka `style: CapWords` dan `forbid: ["l", "O", "I"]` tetap diwarisi dari preset.
+- **`preset none` (atau tanpa `preset`):** Tidak ada aturan bawaan yang dimuat; hanya entitas yang didefinisikan pada blok `rule` yang akan divalidasi, dan setiap blok `rule` wajib mendefinisikan `style` secara eksplisit.
 
 | Entitas | `style` | `allow_leading_underscore` | `allow_dunder` | `forbid` |
 | :--- | :--- | :---: | :---: | :--- |
@@ -166,26 +166,35 @@ Jika pengguna menyertakan `preset pep8` (atau menggunakan konfigurasi bawaan), t
 | `variable` | `snake_case` | `true` | `false` | `["l", "O", "I"]` |
 | `constant` | `UPPER_SNAKE_CASE` | `true` | `true` | `["l", "O", "I"]` |
 
+**Perbedaan properti `exclude` dan `forbid`:**
+- **`exclude`:** daftar nama yang **dikecualikan** dari pemeriksaan (dianggap valid meskipun melanggar `style` atau `min_length`, misalnya `["i", "j", "k"]` untuk variabel perulangan).
+- **`forbid`:** daftar nama yang **dilarang keras** digunakan (selalu dilaporkan sebagai pelanggaran, misalnya `["l", "O", "I"]` sesuai bagian *Names to Avoid* di PEP 8).
+
 ### 6.2 Pola Gaya Penamaan (`STYLE`)
 Setiap nilai `STYLE` dipetakan ke aturan pola format berikut:
-- **`CapWords`:** diawali huruf kapital dan hanya berisi huruf/angka tanpa *underscore* (`^[A-Z][a-zA-Z0-9]*$`).
-- **`snake_case`:** seluruhnya huruf kecil/angka dengan *underscore* tunggal sebagai pemisah (`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`).
-- **`UPPER_SNAKE_CASE`:** seluruhnya huruf kapital/angka dengan *underscore* tunggal sebagai pemisah (`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`).
-- **`camelCase`:** diawali huruf kecil dan tanpa *underscore* (`^[a-z][a-zA-Z0-9]*$`).
-- **`lowercase`:** seluruhnya huruf kecil/angka tanpa *underscore* (`^[a-z][a-z0-9]*$`).
+- **Gaya standar PEP 8:**
+  - **`CapWords`:** diawali huruf kapital dan hanya berisi huruf/angka tanpa *underscore* (`^[A-Z][a-zA-Z0-9]*$`).
+  - **`snake_case`:** seluruhnya huruf kecil/angka dengan *underscore* tunggal sebagai pemisah (`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`).
+  - **`UPPER_SNAKE_CASE`:** seluruhnya huruf kapital/angka dengan *underscore* tunggal sebagai pemisah (`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`).
+- **Gaya kustom (non-PEP 8):** disediakan untuk mendukung panduan gaya khusus proyek yang berbeda dari PEP 8 (sesuai Latar Belakang 2.1):
+  - **`camelCase`:** diawali huruf kecil dan tanpa *underscore* (`^[a-z][a-zA-Z0-9]*$`).
+  - **`lowercase`:** seluruhnya huruf kecil/angka tanpa *underscore* (`^[a-z][a-z0-9]*$`).
 
 ### 6.3 Tahap 1: Semantic Analysis pada Aturan DSL
 Setelah Lark membentuk *parse tree* dan `Transformer` mengubahnya menjadi struktur aturan (*Rule Table*), *semantic analyzer* melakukan pemeriksaan konsistensi logis berikut:
-1. **Validasi Deklarasi `preset`:** Pernyataan `preset` hanya boleh muncul maksimal satu kali dalam satu file DSL. Deklarasi ganda menghasilkan *semantic error*.
-2. **Deteksi Duplikasi `rule` dan Properti:**
+1. **Deteksi Duplikasi `rule` dan Properti:**
    - Satu jenis `ENTITY` hanya boleh didefinisikan dalam satu blok `rule` (mencegah penimpaan tak sengaja).
    - Properti yang sama (misalnya dua kali `style:` dalam satu blok `rule`) ditolak sebagai *semantic error*.
-3. **Konsistensi Batasan Panjang (`min_length` dan `max_length`):**
+2. **Konsistensi Batasan Panjang (`min_length` dan `max_length`):**
    - Nilai `min_length` dan `max_length` harus bernilai ≥ 1.
    - Jika keduanya didefinisikan, nilai `min_length` tidak boleh lebih besar daripada `max_length` (`min_length > max_length` → *semantic error*).
-4. **Deteksi Kontradiksi `exclude` vs `forbid`:** Jika sebuah nama muncul sekaligus di daftar `exclude` dan `forbid` pada entitas yang sama, *semantic analyzer* melaporkannya sebagai kontradiksi aturan (*semantic error*).
-5. **Kelengkapan Aturan pada `preset none`:** Jika pengguna memilih `preset none`, setiap blok `rule` wajib mendefinisikan properti `style` secara eksplisit.
-6. **Konsistensi `prefix`/`suffix` terhadap `style`:** Memeriksa agar `prefix` atau `suffix` tidak bertentangan secara mutlak dengan `style` yang dipilih (misalnya `style: UPPER_SNAKE_CASE` tetapi `prefix` mengandung huruf kecil, atau `style: CapWords` tetapi `prefix` diawali huruf kecil).
+3. **Deteksi Kontradiksi `exclude` vs `forbid`:** Jika sebuah nama muncul sekaligus di daftar `exclude` dan `forbid` pada entitas yang sama, *semantic analyzer* melaporkannya sebagai kontradiksi aturan (*semantic error*).
+4. **Kelengkapan Properti `style`:** Jika menggunakan `preset none` (atau tanpa `preset`), setiap blok `rule` wajib mendefinisikan properti `style` secara eksplisit; jika tidak ada → *semantic error*. Pada `preset pep8`, `style` boleh tidak ditulis karena diwarisi dari default PEP 8.
+5. **Konsistensi `prefix`/`suffix` terhadap `style`:** Memeriksa agar `prefix` atau `suffix` tidak bertentangan secara mutlak dengan `style` yang dipilih (misalnya `suffix: "Service"` pada `style: snake_case`, `prefix` berhuruf kecil pada `UPPER_SNAKE_CASE`, atau `prefix` diawali huruf kecil pada `CapWords` → *semantic error*).
+6. **Penanganan Daftar Kosong (`exclude: []` / `forbid: []`):**
+   - Pada `preset pep8`, `forbid: []` **diizinkan** karena berfungsi mereset daftar larangan bawaan (`["l", "O", "I"]`), sedangkan `exclude: []` menghasilkan *warning*.
+   - Pada `preset none`, `forbid: []` maupun `exclude: []` menghasilkan *warning* karena tidak memiliki efek.
+7. **Override Gaya Non-PEP 8:** Mengubah gaya suatu entitas di luar konvensi PEP 8 (misalnya `rule constant { style: camelCase }`) bersifat **valid** sebagai fitur aturan kustom proyek (opsional menampilkan catatan *warning* jika `preset pep8` aktif, bukan *error*).
 
 ### 6.4 Tahap 2: Klasifikasi Entitas AST Python dan Validasi Penamaan
 Jika file aturan DSL lolos tahap 1, file sumber Python (`.py`) diproses menggunakan `ast.parse()` dan ditelusuri melalui `ast.NodeVisitor`:
