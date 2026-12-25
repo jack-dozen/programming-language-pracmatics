@@ -274,7 +274,32 @@ def parse_dsl(dsl_text: str, grammar_path: Path = GRAMMAR_PATH) -> ParsedDSL:
 ```
 
 ## 8. Pengujian
-Sertakan test cases yang valid dan tidak valid beserta hasil pengujiannya.
+
+Pengujian dilakukan menggunakan file aturan DSL dan contoh kode Python yang disimpan pada folder [test-cases/](test-cases/) untuk memverifikasi alur *parsing*, *semantic analysis* Tahap 1, serta validasi penamaan AST Tahap 2.
+
+| No. | Skenario Pengujian | File Aturan DSL | File Target | Hasil yang Diharapkan | Status |
+| :---: | :--- | :--- | :--- | :--- | :---: |
+| 1 | Kode Python valid sesuai PEP 8 & aturan kustom | `rules_pep8.dsl` | `sample_valid.py` | `[OK]` tidak ada pelanggaran | Lulus |
+| 2 | Kode Python melanggar aturan penamaan | `rules_pep8.dsl` | `sample_invalid.py` | `[GAGAL]` 8 pelanggaran terdeteksi (`constant`, `class`, `method`, `function`, `variable`) | Lulus |
+| 3 | Aturan DSL mengandung kesalahan semantik | `rules_invalid_semantic.dsl` | `sample_valid.py` | 4 `[SEMANTIC ERROR]` terdeteksi (`min_length > max_length`, kontradiksi `exclude` vs `forbid`, `suffix` tidak sesuai `style`, dan duplikasi `rule`) | Lulus |
+
+### 8.1 Pengujian 1: Kode Python Valid (`sample_valid.py`)
+```bash
+python main.py test-cases/rules_pep8.dsl test-cases/sample_valid.py
+```
+![Hasil pengujian valid](test-cases/test_valid_output.png)
+
+### 8.2 Pengujian 2: Kode Python Tidak Valid (`sample_invalid.py`)
+```bash
+python main.py test-cases/rules_pep8.dsl test-cases/sample_invalid.py
+```
+![Hasil pengujian tidak valid](test-cases/test_invalid_output.png)
+
+### 8.3 Pengujian 3: Kesalahan Semantik pada File DSL (`rules_invalid_semantic.dsl`)
+```bash
+python main.py test-cases/rules_invalid_semantic.dsl test-cases/sample_valid.py
+```
+![Hasil pengujian semantic error](test-cases/test_semantic_error_output.png)
 
 ## 9. Kesimpulan
 Jelaskan hasil dan keterbatasan DSL yang dikembangkan.
