@@ -223,7 +223,55 @@ Jika file aturan DSL lolos tahap 1, file sumber Python (`.py`) diproses mengguna
    8. **Pelaporan Hasil:** Setiap pelanggaran dicatat lengkap dengan nomor baris, jenis entitas, nama identifier, aturan yang dilanggar, serta alasan penolakan (menggunakan `message` kustom jika disediakan, atau pesan bawaan yang informatif).
 
 ## 7. Implementasi
-Jelaskan implementasi DSL menggunakan Python dan Lark.
+
+Implementasi **NAPY CONPY** dibangun menggunakan Python dan library **Lark** (`lark 1.3.1`) dengan mode parser `LALR(1)`, serta modul standar Python `ast`, `re`, `dataclasses`, `pathlib`, dan `argparse`.
+
+### 7.1 Struktur File
+| File / Folder | Peran |
+| :--- | :--- |
+| [grammar.lark](grammar.lark) | Definisi grammar DSL dalam format Lark (`LALR(1)`). |
+| [main.py](main.py) | Implementasi utama: parser, `DSLTransformer`, *semantic analyzer* Tahap 1, ekstraktor AST Python, validator Tahap 2, dan antarmuka CLI. |
+| [test-cases/](test-cases/) | Contoh file aturan DSL (`.dsl`) dan kode sumber Python (`.py`) valid maupun tidak valid untuk pengujian. |
+
+### 7.2 Alur Kerja (*Pipeline*) di `main.py`
+1. **Parsing DSL (`build_parser` & `parse_dsl`):** Membaca `grammar.lark` menggunakan `Lark(..., parser="lalr", start="start")` dan mem-parse file aturan DSL menjadi *parse tree*. Jika sintaks tidak valid, `UnexpectedInput` / `LarkError` ditangkap dan dilaporkan sebagai `[SYNTAX ERROR]`.
+2. **Transformasi (`DSLTransformer`):** Mengubah *parse tree* menjadi objek `ParsedDSL` berisi nilai `preset` dan daftar `RawRule` (beserta daftar `RawProperty` dan nomor barisnya). Deklarasi mentah dipertahankan agar duplikasi `rule` maupun properti tidak tertimpa diam-diam.
+3. **Semantic Analysis Tahap 1 (`analyze_dsl`):**
+   - Mengisi *rule table* awal dengan `PEP8_DEFAULTS` jika `preset pep8` aktif, lalu menggabungkan (*merge*) setiap blok `rule` per-properti.
+   - Memeriksa seluruh aturan pada Bagian 6.3: duplikasi `rule`/properti, batasan `min_length`/`max_length`, kontradiksi `exclude` vs `forbid` (dicek setelah *merge* dengan preset), kelengkapan `style` pada `preset none`, kompatibilitas `prefix`/`suffix` terhadap `style`, daftar kosong `[]`, catatan *warning* override non-PEP 8, serta file yang hanya berisi `preset`.
+4. **Ekstraksi AST Python (`EntityExtractor`):** Mem-parse file `.py` dengan `ast.parse()` dan menelusuri node menggunakan `ast.NodeVisitor` berbasis *scope stack* (`"module"`, `"class"`, `"function"`) untuk mengekstrak `class`, `method`, `function`, `constant`, dan `variable` (termasuk anotasi `Final`, atribut `self.<nama>`, parameter kecuali `self`/`cls`, serta target perulangan `for`).
+5. **Validasi Penamaan Tahap 2 (`validate_python_source`):** Mengevaluasi setiap entitas sesuai urutan Bagian 6.4 (`forbid` → `exclude` → `allow_dunder` → `allow_leading_underscore` dengan `lstrip("_")` → `style` → `prefix`/`suffix` → `min_length`/`max_length`).
+6. **Pelaporan Hasil (`main`):** Menampilkan *warning*, *semantic error*, atau daftar pelanggaran lengkap dengan nomor baris, jenis entitas, nama identifier, aturan yang dilanggar, serta pesan kesalahan (menggunakan `message` kustom jika tersedia).
+
+### 7.3 Cara Menjalankan
+```bash
+python main.py <file_aturan.dsl> <file_target.py>
+```
+Contoh menggunakan file di folder `test-cases/`:
+```bash
+python main.py test-cases/rules_pep8.dsl test-cases/sample_valid.py
+python main.py test-cases/rules_pep8.dsl test-cases/sample_invalid.py
+python main.py test-cases/rules_invalid_semantic.dsl test-cases/sample_valid.py
+```
+
+Kode keluar (*exit code*):
+- `0`: valid (tidak ada *syntax error*, *semantic error*, maupun pelanggaran penamaan).
+- `1`: ditemukan *syntax error*, *semantic error*, atau pelanggaran penamaan.
+- `2`: file aturan atau file target tidak ditemukan.
+
+### 7.4 Cuplikan Implementasi Utama
+Inisialisasi parser Lark dan transformasi aturan:
+```python
+def build_parser(grammar_path: Path = GRAMMAR_PATH) -> Lark:
+    grammar_text = grammar_path.read_text(encoding="utf-8")
+    return Lark(grammar_text, parser="lalr", start="start")
+
+
+def parse_dsl(dsl_text: str, grammar_path: Path = GRAMMAR_PATH) -> ParsedDSL:
+    parser = build_parser(grammar_path)
+    tree = parser.parse(dsl_text)
+    return DSLTransformer().transform(tree)
+```
 
 ## 8. Pengujian
 Sertakan test cases yang valid dan tidak valid beserta hasil pengujiannya.
