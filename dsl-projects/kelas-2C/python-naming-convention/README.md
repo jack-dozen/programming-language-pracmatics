@@ -302,7 +302,19 @@ python main.py test-cases/rules_invalid_semantic.dsl test-cases/sample_valid.py
 ![Hasil pengujian semantic error](test-cases/test_semantic_error_output.png)
 
 ## 9. Kesimpulan
-Jelaskan hasil dan keterbatasan DSL yang dikembangkan.
+
+### 9.1 Hasil Pengembangan
+Berdasarkan perancangan, implementasi, dan pengujian yang telah dilakukan, **NAPY CONPY** berhasil mencapai seluruh tujuan pengembangan:
+1. **Representasi Aturan Penamaan secara Deklaratif:** Ketentuan penamaan Python (berbasis PEP 8 maupun aturan kustom proyek) berhasil direpresentasikan dalam sintaks DSL yang ringkas dan mudah dibaca menggunakan `preset` (`pep8`/`none`), blok `rule`, serta properti eksplisit (`style`, `min_length`, `max_length`, `prefix`, `suffix`, `allow_leading_underscore`, `allow_dunder`, `exclude`, `forbid`, dan `message`) sebagai alternatif yang lebih komunikatif dibandingkan *regular expression*.
+2. **Parsing dan Semantic Analysis Dua Tahap:** Grammar DSL di [grammar.lark](grammar.lark) berhasil di-parse menggunakan Lark (`LALR(1)`) dan dilanjutkan dengan *semantic analysis* Tahap 1 di [main.py](main.py) untuk mendeteksi kesalahan logis konfigurasi (seperti duplikasi `rule`/properti, `min_length > max_length`, kontradiksi `exclude` vs `forbid`, dan ketidaksesuaian `prefix`/`suffix` terhadap `style`).
+3. **Validasi Kode Python Utuh dan Pelaporan Jelas:** Modul `ast` Python berhasil mengekstrak entitas `class`, `function`, `method`, `variable`, dan `constant` beserta nomor barisnya, lalu memvalidasinya pada Tahap 2 dengan pesan kesalahan yang jelas (baik pesan bawaan maupun `message` kustom). Ketiga skenario pengujian (kode valid, kode tidak valid dengan 8 pelanggaran, serta aturan DSL dengan 4 *semantic error*) seluruhnya berhasil lulus sesuai ekspektasi.
+
+### 9.2 Keterbatasan
+Beberapa keterbatasan pada DSL yang dikembangkan saat ini antara lain:
+1. **Validasi Berbasis Pola, Bukan Makna Linguistik:** DSL hanya memeriksa format penulisan nama (huruf kapital, *underscore*, panjang, *prefix*/*suffix*), bukan analisis semantik/bahasa alami. Akibatnya, gabungan kata huruf kecil tanpa pemisah (misalnya `userinput` alih-alih `user_input`) tetap dianggap valid secara format `snake_case`.
+2. **Heuristik Statis pada Klasifikasi `constant`:** Seluruh *assignment* di level modul (*global scope*) diklasifikasikan sebagai `constant`, padahal pada kode Python nyata tidak semua variabel global berupa konstanta (misalnya `app = Flask(__name__)`), sehingga kasus khusus tersebut perlu dikecualikan secara manual melalui properti `exclude`.
+3. **Cakupan Entitas dan Fitur:** Validasi saat ini hanya dijalankan terhadap satu file `.py` per eksekusi (belum mendukung pemindaian folder secara rekursif), belum memeriksa nama file/modul Python maupun variabel di dalam *comprehension*/*walrus operator*, tidak memeriksa aturan PEP 8 di luar penamaan (indentasi, spasi, panjang baris, urutan `import`), serta belum menyediakan fitur perbaikan otomatis (*auto-fix*).
+4. **Normalisasi *Leading Underscore*:** Ketika `allow_leading_underscore: true`, implementasi melepas seluruh awalan `_` (`lstrip("_")`), sehingga penamaan dengan lebih dari dua *underscore* di awal (seperti `___nama`) tidak dibedakan dari konvensi *non-public* (`_`) atau *name mangling* (`__`).
 
 ## 10. Referensi
 - PEP 8 – Style Guide for Python Code: https://peps.python.org/pep-0008/
