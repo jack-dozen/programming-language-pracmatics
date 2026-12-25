@@ -67,10 +67,146 @@ Domain-Specific Language (DSL) dapat menjawab masalah ini. Dengan DSL, aturan da
   - Tidak melakukan perbaikan otomatis (*auto-fix*) terhadap file `.py` yang melanggar aturan.
 
 ## 5. Grammar DSL
-Tuliskan grammar DSL menggunakan format Lark.
+
+Grammar untuk **NAPY CONPY** ditulis menggunakan format **Lark** (mode parser `LALR(1)`) dan disimpan pada file [grammar.lark](grammar.lark). Sintaks DSL dirancang secara deklaratif dengan blok kurung kurawal (`{ ... }`) agar ringkas, mudah dibaca, dan tidak bergantung pada indentasi.
+
+```lark
+// Grammar DSL: NAPY CONPY (Python Naming Convention Validator)
+// Parser: Lark (LALR(1))
+
+start: statement+
+
+?statement: preset_stmt
+          | rule_stmt
+
+preset_stmt: "preset" PRESET_NAME
+
+rule_stmt: "rule" ENTITY "{" constraint+ "}"
+
+?constraint: style_prop
+           | min_length_prop
+           | max_length_prop
+           | prefix_prop
+           | suffix_prop
+           | allow_leading_underscore_prop
+           | allow_dunder_prop
+           | exclude_prop
+           | forbid_prop
+           | message_prop
+
+style_prop: "style" ":" STYLE
+min_length_prop: "min_length" ":" INT
+max_length_prop: "max_length" ":" INT
+prefix_prop: "prefix" ":" ESCAPED_STRING
+suffix_prop: "suffix" ":" ESCAPED_STRING
+allow_leading_underscore_prop: "allow_leading_underscore" ":" BOOL
+allow_dunder_prop: "allow_dunder" ":" BOOL
+exclude_prop: "exclude" ":" string_list
+forbid_prop: "forbid" ":" string_list
+message_prop: "message" ":" ESCAPED_STRING
+
+string_list: "[" [ESCAPED_STRING ("," ESCAPED_STRING)*] "]"
+
+PRESET_NAME: "pep8" | "none"
+ENTITY: "class" | "method" | "function" | "variable" | "constant"
+STYLE: "CapWords" | "snake_case" | "UPPER_SNAKE_CASE" | "camelCase" | "lowercase"
+BOOL: "true" | "false"
+
+COMMENT: /#[^\n]*/
+
+%import common.INT
+%import common.ESCAPED_STRING
+%import common.WS
+%ignore WS
+%ignore COMMENT
+```
+
+### Contoh Penggunaan Sintaks DSL
+```text
+# Memuat standar bawaan PEP 8, lalu menyesuaikan aturan proyek
+preset pep8
+
+rule class {
+    style: CapWords
+    min_length: 2
+}
+
+rule method {
+    style: snake_case
+    allow_leading_underscore: true
+    allow_dunder: true
+}
+
+rule variable {
+    style: snake_case
+    min_length: 2
+    max_length: 30
+    exclude: ["i", "j", "k"]
+    forbid: ["l", "O", "I"]
+    message: "Nama variabel harus menggunakan snake_case sesuai standar proyek."
+}
+
+rule constant {
+    style: UPPER_SNAKE_CASE
+}
+```
 
 ## 6. Rules dan Semantic Analysis
-Jelaskan aturan validasi dan proses semantic analysis yang diterapkan.
+
+Proses validasi pada **NAPY CONPY** dibagi menjadi dua tahap utama: **(1) Semantic Analysis terhadap file aturan DSL** dan **(2) Ekstraksi AST Python serta Validasi Penamaan** terhadap file `.py` target.
+
+### 6.1 Aturan Default (`preset pep8`)
+Jika pengguna menyertakan `preset pep8` (atau menggunakan konfigurasi bawaan), tabel aturan otomatis diisi dengan ketentuan PEP 8 berikut sebelum ditimpa (*override*) oleh blok `rule` kustom:
+
+| Entitas | `style` | `allow_leading_underscore` | `allow_dunder` | `forbid` |
+| :--- | :--- | :---: | :---: | :--- |
+| `class` | `CapWords` | `true` | `false` | `["l", "O", "I"]` |
+| `method` | `snake_case` | `true` | `true` | `["l", "O", "I"]` |
+| `function` | `snake_case` | `true` | `true` | `["l", "O", "I"]` |
+| `variable` | `snake_case` | `true` | `false` | `["l", "O", "I"]` |
+| `constant` | `UPPER_SNAKE_CASE` | `true` | `true` | `["l", "O", "I"]` |
+
+### 6.2 Pola Gaya Penamaan (`STYLE`)
+Setiap nilai `STYLE` dipetakan ke aturan pola format berikut:
+- **`CapWords`:** diawali huruf kapital dan hanya berisi huruf/angka tanpa *underscore* (`^[A-Z][a-zA-Z0-9]*$`).
+- **`snake_case`:** seluruhnya huruf kecil/angka dengan *underscore* tunggal sebagai pemisah (`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`).
+- **`UPPER_SNAKE_CASE`:** seluruhnya huruf kapital/angka dengan *underscore* tunggal sebagai pemisah (`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`).
+- **`camelCase`:** diawali huruf kecil dan tanpa *underscore* (`^[a-z][a-zA-Z0-9]*$`).
+- **`lowercase`:** seluruhnya huruf kecil/angka tanpa *underscore* (`^[a-z][a-z0-9]*$`).
+
+### 6.3 Tahap 1: Semantic Analysis pada Aturan DSL
+Setelah Lark membentuk *parse tree* dan `Transformer` mengubahnya menjadi struktur aturan (*Rule Table*), *semantic analyzer* melakukan pemeriksaan konsistensi logis berikut:
+1. **Validasi Deklarasi `preset`:** Pernyataan `preset` hanya boleh muncul maksimal satu kali dalam satu file DSL. Deklarasi ganda menghasilkan *semantic error*.
+2. **Deteksi Duplikasi `rule` dan Properti:**
+   - Satu jenis `ENTITY` hanya boleh didefinisikan dalam satu blok `rule` (mencegah penimpaan tak sengaja).
+   - Properti yang sama (misalnya dua kali `style:` dalam satu blok `rule`) ditolak sebagai *semantic error*.
+3. **Konsistensi Batasan Panjang (`min_length` dan `max_length`):**
+   - Nilai `min_length` dan `max_length` harus bernilai ≥ 1.
+   - Jika keduanya didefinisikan, nilai `min_length` tidak boleh lebih besar daripada `max_length` (`min_length > max_length` → *semantic error*).
+4. **Deteksi Kontradiksi `exclude` vs `forbid`:** Jika sebuah nama muncul sekaligus di daftar `exclude` dan `forbid` pada entitas yang sama, *semantic analyzer* melaporkannya sebagai kontradiksi aturan (*semantic error*).
+5. **Kelengkapan Aturan pada `preset none`:** Jika pengguna memilih `preset none`, setiap blok `rule` wajib mendefinisikan properti `style` secara eksplisit.
+6. **Konsistensi `prefix`/`suffix` terhadap `style`:** Memeriksa agar `prefix` atau `suffix` tidak bertentangan secara mutlak dengan `style` yang dipilih (misalnya `style: UPPER_SNAKE_CASE` tetapi `prefix` mengandung huruf kecil, atau `style: CapWords` tetapi `prefix` diawali huruf kecil).
+
+### 6.4 Tahap 2: Klasifikasi Entitas AST Python dan Validasi Penamaan
+Jika file aturan DSL lolos tahap 1, file sumber Python (`.py`) diproses menggunakan `ast.parse()` dan ditelusuri melalui `ast.NodeVisitor`:
+
+1. **Klasifikasi Entitas Kode Python:**
+   - **`class`:** seluruh definisi `ast.ClassDef`.
+   - **`method`:** seluruh definisi `ast.FunctionDef` / `ast.AsyncFunctionDef` yang berada di dalam blok `ClassDef`.
+   - **`function`:** seluruh definisi `ast.FunctionDef` / `ast.AsyncFunctionDef` di luar blok `ClassDef`.
+   - **`constant`:** *assignment* (`ast.Assign` / `ast.AnnAssign`) pada level modul (*global scope*) atau yang memiliki anotasi tipe `Final`.
+   - **`variable`:** *assignment* di dalam fungsi/method, atribut instance (`self.<nama>`), parameter fungsi/method (selain `self`/`cls`), serta target perulangan `for`.
+
+2. **Urutan Evaluasi Aturan Validasi per Identifier:**
+   Untuk setiap entitas yang ditemukan (beserta nomor barisnya):
+   1. **Cek `forbid`:** Jika nama termasuk dalam daftar `forbid`, langsung dilaporkan sebagai pelanggaran.
+   2. **Cek `exclude`:** Jika nama termasuk dalam daftar `exclude`, pemeriksaan dilewati (dianggap valid).
+   3. **Cek `allow_dunder`:** Jika nama berbentuk *dunder* (`__nama__`, seperti `__init__`) dan `allow_dunder: true`, pemeriksaan dilewati.
+   4. **Penanganan `allow_leading_underscore`:** Jika nama diawali `_` (seperti `_helper`): apabila `allow_leading_underscore: true`, awalan `_` dilepas sementara sebelum pengecekan pola; apabila `false`, dilaporkan sebagai pelanggaran.
+   5. **Cek `style`:** Nama yang telah dinormalisasi dicocokkan terhadap pola `STYLE` yang berlaku.
+   6. **Cek `prefix` dan `suffix`:** Memastikan nama diawali `prefix` dan/atau diakhiri `suffix` jika dikonfigurasi.
+   7. **Cek `min_length` dan `max_length`:** Memastikan panjang nama berada dalam rentang yang diizinkan.
+   8. **Pelaporan Hasil:** Setiap pelanggaran dicatat lengkap dengan nomor baris, jenis entitas, nama identifier, aturan yang dilanggar, serta alasan penolakan (menggunakan `message` kustom jika disediakan, atau pesan bawaan yang informatif).
 
 ## 7. Implementasi
 Jelaskan implementasi DSL menggunakan Python dan Lark.
